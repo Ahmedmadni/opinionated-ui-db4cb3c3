@@ -1,0 +1,45 @@
+name: Site regressions
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  site-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.14"
+      - run: bun install --frozen-lockfile
+      - run: bun test tests/site-regressions.test.ts
+      - run: bun run build
+      - name: Local web route smoke
+        run: |
+          bun run dev --host 127.0.0.1 --port 4173 > /tmp/site-smoke.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; cat /tmp/site-smoke.log' EXIT
+          for i in $(seq 1 40); do
+            if curl --fail --silent http://127.0.0.1:4173/contact -o /tmp/contact.html; then break; fi
+            sleep 2
+          done
+          test -s /tmp/contact.html
+          curl --fail --silent http://127.0.0.1:4173/ -o /tmp/home.html
+          curl --fail --silent http://127.0.0.1:4173/sitemap.xml -o /tmp/sitemap.xml
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          assert "إعداد مسودة البريد" in Path("/tmp/contact.html").read_text()
+          assert "A web application that guides distinctive visual design" not in Path("/tmp/home.html").read_text()
+          ns = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
+          locs = [e.text for e in ET.parse("/tmp/sitemap.xml").findall("s:url/s:loc", ns)]
+          assert len(locs) == 30, len(locs)
+          assert len(locs) == len(set(locs))
+          assert all(url.startswith("http://127.0.0.1:4173/") for url in locs)
+          print("Contact, home, and 30 unique sitemap routes verified in local SSR.")
+          PY

@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import { z } from "zod";
+import { CONTACT_EMAIL, SERVICES, prepareContactDraft, type ContactDraft } from "@/lib/contact-draft";
 import { toast } from "sonner";
 import { Phone, Mail, MapPin, Instagram, Linkedin, Twitter } from "lucide-react";
 import { PageHero } from "@/components/site/SectionHead";
@@ -31,43 +31,20 @@ export const Route = createFileRoute("/contact")({
   component: ContactPage,
 });
 
-const schema = z.object({
-  name: z.string().trim().min(2, "الاسم مطلوب").max(80),
-  company: z.string().trim().max(120).optional().or(z.literal("")),
-  phone: z.string().trim().min(8, "رقم الجوال مطلوب").max(20),
-  email: z.string().trim().email("بريد إلكتروني غير صالح").max(255),
-  service: z.string().min(1, "اختر الخدمة"),
-  message: z.string().trim().min(10, "اكتب وصفاً للمشروع").max(1500),
-});
-
-const SERVICES = [
-  "الهدم",
-  "الحفر والردم",
-  "البنية التحتية",
-  "أعمال الطرق",
-  "تأجير المعدات",
-  "استشارات هندسية",
-];
-
 function ContactPage() {
   const [service, setService] = useState("");
-  const [submitting, setSubmitting] = useState(false);
+  const [draft, setDraft] = useState<ContactDraft | null>(null);
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fd = Object.fromEntries(new FormData(e.currentTarget));
-    const r = schema.safeParse({ ...fd, service });
-    if (!r.success) {
-      toast.error(r.error.issues[0].message);
+    const result = prepareContactDraft({ ...fd, service });
+    if (!result.ok) {
+      setDraft(null);
+      toast.error(result.error);
       return;
     }
-    setSubmitting(true);
-    setTimeout(() => {
-      setSubmitting(false);
-      (e.target as HTMLFormElement).reset();
-      setService("");
-      toast.success("تم إرسال الاستفسار. سنتواصل معك قريباً.");
-    }, 700);
+    setDraft(result);
   }
 
   return (
@@ -76,7 +53,7 @@ function ContactPage() {
       <PageHero
         eyebrow="تواصل"
         title="حدّثنا عن مشروعك."
-        intro="فريقنا الفني يستجيب لطلبات العروض خلال 24 ساعة عمل."
+        intro="للاستفسار عن العروض، تواصل معنا مباشرة أو جهّز مسودة بريد للمراجعة والإرسال من بريدك."
       />
 
       <section className="bg-background py-20">
@@ -98,8 +75,8 @@ function ContactPage() {
             <InfoCard
               icon={<Mail />}
               label="البريد الإلكتروني"
-              value="info@alostool.com.sa"
-              href="mailto:info@alostool.com.sa"
+              value={CONTACT_EMAIL}
+              href={`mailto:${CONTACT_EMAIL}`}
             />
             <InfoCard icon={<MapPin />} label="الموقع" value="الرياض، المملكة العربية السعودية" />
 
@@ -119,6 +96,7 @@ function ContactPage() {
           {/* Form */}
           <form
             onSubmit={onSubmit}
+            onChange={() => setDraft(null)}
             className="lg:col-span-8 bg-charcoal text-white p-8 md:p-10 border border-charcoal"
           >
             <div className="flex items-center justify-between border-b border-white/10 pb-4">
@@ -132,11 +110,11 @@ function ContactPage() {
               <DarkField label="البريد الإلكتروني *" name="email" type="email" dir="ltr" />
 
               <div className="sm:col-span-2">
-                <Label className="text-xs tracking-widest uppercase text-white/60">
+                <Label htmlFor="service" className="text-xs tracking-widest uppercase text-white/60">
                   نوع الخدمة *
                 </Label>
-                <Select value={service} onValueChange={setService}>
-                  <SelectTrigger className="mt-2 h-12 bg-charcoal border-white/15 text-white">
+                <Select value={service} onValueChange={(value) => { setService(value); setDraft(null); }}>
+                  <SelectTrigger id="service" className="mt-2 h-12 bg-charcoal border-white/15 text-white">
                     <SelectValue placeholder="اختر الخدمة" />
                   </SelectTrigger>
                   <SelectContent>
@@ -164,12 +142,23 @@ function ContactPage() {
 
               <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-3 pt-2">
                 <p className="text-xs text-white/40">
-                  بإرسالك للنموذج فأنت توافق على تواصلنا معك بشأن استفسارك.
+                  هذا النموذج يُجهّز مسودة فقط. لن يُرسل استفسارك إلا بعد إرساله من بريدك.
                 </p>
-                <Button type="submit" variant="hero" size="lg" disabled={submitting}>
-                  {submitting ? "جارٍ الإرسال..." : "إرسال الاستفسار"}
+                <Button type="submit" variant="hero" size="lg">
+                  إعداد مسودة البريد
                 </Button>
               </div>
+              {draft && (
+                <div className="sm:col-span-2 space-y-4 border-t border-white/15 pt-4" >
+                  <p role="status">المسودة جاهزة ولم تُرسل. افتحها في تطبيق البريد أو انسخ النص إلى بريدك.</p>
+                  <p className="text-sm">إلى: <span dir="ltr">{CONTACT_EMAIL}</span><br />العنوان: {draft.subject}</p>
+                  <Label htmlFor="draft-body">نص المسودة</Label>
+                  <Textarea id="draft-body" readOnly value={draft.body} rows={8} className="bg-charcoal border-white/15 text-white" />
+                  <Button asChild variant="hero">
+                    <a href={draft.href}>فتح المسودة في تطبيق البريد</a>
+                  </Button>
+                </div>
+              )}
             </div>
           </form>
         </div>
